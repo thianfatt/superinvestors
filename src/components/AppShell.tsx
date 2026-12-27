@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
 import {
   BASE_PATH,
   fetchDiscoverySnapshot,
@@ -29,17 +28,22 @@ import type {
   UserPrefs,
   WatchlistItem,
 } from "@/lib/types";
-import { DiscoveryView } from "./DiscoveryView";
-import { HeaderBar } from "./HeaderBar";
+import { BottomNavigationBar, NavigationRail } from "./AdaptiveNav";
+import { AddTickerModal } from "./AddTickerModal";
+import { DiscoveryView, type DiscoveryTab } from "./DiscoveryView";
+import { HeaderBar, type NavDestination } from "./HeaderBar";
+import { M3Icon } from "./M3Icon";
 import { RefreshModal } from "./RefreshModal";
 import { StockDetailPanel } from "./StockDetailPanel";
 import { WatchlistSidebar } from "./WatchlistSidebar";
 
-interface Toast {
+interface SnackbarMessage {
   id: number;
   message: string;
   tone: "default" | "error";
 }
+
+const THEME_STORAGE_KEY = "md-theme";
 
 function downloadTextFile(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -55,7 +59,8 @@ function downloadTextFile(filename: string, content: string, mime: string) {
 
 export function AppShell() {
   const [hydrated, setHydrated] = useState(false);
-  const [activeView, setActiveView] = useState<"watchlist" | "discovery">("watchlist");
+  const [activeDestination, setActiveDestination] =
+    useState<NavDestination>("watchlist");
   const [items, setItems] = useState<WatchlistItem[]>([]);
   const [stocks, setStocks] = useState<Record<string, StockData>>({});
   const [fullLoaded, setFullLoaded] = useState<Set<string>>(new Set());
@@ -72,25 +77,31 @@ export function AppShell() {
 
   const [seenQuarters, setSeenQuarters] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<UserPrefs>(DEFAULT_PREFS);
+  const [explicitTheme, setExplicitTheme] = useState<"light" | "dark" | null>(null);
+  const [systemTheme, setSystemTheme] = useState<"light" | "dark">("light");
+  const [scrolled, setScrolled] = useState(false);
 
-  // Discovery state + drawer
+  // Discovery state + inspection sheet
   const [discovery, setDiscovery] = useState<DiscoveryData | null>(null);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [drawerSymbol, setDrawerSymbol] = useState<string | null>(null);
 
   const [refreshModalOpen, setRefreshModalOpen] = useState(false);
+  const [addTickerModalOpen, setAddTickerModalOpen] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const toastIdRef = useRef(1);
+  const [snackbars, setSnackbars] = useState<SnackbarMessage[]>([]);
+  const snackbarIdRef = useRef(1);
 
-  const pushToast = useCallback(
+  const resolvedTheme: "light" | "dark" = explicitTheme ?? systemTheme;
+
+  const pushSnackbar = useCallback(
     (message: string, tone: "default" | "error" = "default") => {
-      const id = toastIdRef.current++;
-      setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+      const id = snackbarIdRef.current++;
+      setSnackbars((prev) => [...prev.slice(-1), { id, message, tone }]);
       setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3400);
+        setSnackbars((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
     },
     []
   );
@@ -105,7 +116,7 @@ export function AppShell() {
     });
   }, []);
 
-  // Hydrate localStorage once on mount
+  // Hydrate localStorage & system color scheme once on mount
   useEffect(() => {
     const storedItems = loadWatchlist();
     const storedSeen = loadSeenQuarters();
@@ -116,19 +127,60 @@ export function AppShell() {
     if (storedItems.length > 0) {
       setSelectedSymbol(storedItems[0].symbol);
     }
+
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemTheme(mq.matches ? "dark" : "light");
+    const onSystemChange = (e: MediaQueryListEvent) => {
+      setSystemTheme(e.matches ? "dark" : "light");
+    };
+    mq.addEventListener("change", onSystemChange);
+
+    try {
+      const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (storedTheme === "light" || storedTheme === "dark") {
+        setExplicitTheme(storedTheme);
+      } else {
+        const rawPrefs = window.localStorage.getItem("sm_prefs_v1");
+        if (rawPrefs) {
+          const parsed = JSON.parse(rawPrefs) as Partial<UserPrefs>;
+          if (parsed.theme === "light" || parsed.theme === "dark") {
+            setExplicitTheme(parsed.theme);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     setHydrated(true);
+    return () => mq.removeEventListener("change", onSystemChange);
   }, []);
 
-  // Apply theme class to <html>
+  // Apply explicit M3 data-theme override on <html> and persist preferences
   useEffect(() => {
     const root = document.documentElement;
-    if (prefs.theme === "dark") {
-      root.classList.add("dark");
+    if (explicitTheme) {
+      root.setAttribute("data-theme", explicitTheme);
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, explicitTheme);
+      } catch {
+        // ignore
+      }
     } else {
-      root.classList.remove("dark");
+      root.removeAttribute("data-theme");
     }
-    if (hydrated) savePrefs(prefs);
-  }, [prefs, hydrated]);
+    if (hydrated) {
+      savePrefs({ ...prefs, theme: resolvedTheme });
+    }
+  }, [explicitTheme, resolvedTheme, prefs, hydrated]);
+
+  // Track window scroll for Top App Bar tonal transition
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   // Persist watchlist & seen quarters
   useEffect(() => {
@@ -138,6 +190,12 @@ export function AppShell() {
   useEffect(() => {
     if (hydrated) saveSeenQuarters(seenQuarters);
   }, [seenQuarters, hydrated]);
+
+  const handleToggleTheme = useCallback(() => {
+    const next: "light" | "dark" = resolvedTheme === "light" ? "dark" : "light";
+    setExplicitTheme(next);
+    setPrefs((p) => ({ ...p, theme: next }));
+  }, [resolvedTheme]);
 
   const loadSingleStock = useCallback(
     async (symbol: string, bustCache = false) => {
@@ -209,13 +267,13 @@ export function AppShell() {
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Unable to load snapshot.";
-        pushToast(msg, "error");
+        pushSnackbar(msg, "error");
         return null;
       } finally {
         if (bustCache) setIsReloading(false);
       }
     },
-    [pushToast]
+    [pushSnackbar]
   );
 
   const loadDiscovery = useCallback(async (bustCache = false) => {
@@ -261,12 +319,17 @@ export function AppShell() {
     loadSingleStock,
   ]);
 
-  // Lazy-load discovery when switching to Discovery tab
+  // Lazy-load discovery when navigating to Moves, Big Bets, or Insiders
   useEffect(() => {
-    if (activeView === "discovery" && !discovery && !discoveryLoading && !discoveryError) {
+    if (
+      activeDestination !== "watchlist" &&
+      !discovery &&
+      !discoveryLoading &&
+      !discoveryError
+    ) {
       loadDiscovery(false);
     }
-  }, [activeView, discovery, discoveryLoading, discoveryError, loadDiscovery]);
+  }, [activeDestination, discovery, discoveryLoading, discoveryError, loadDiscovery]);
 
   const handleReloadAllSnapshots = useCallback(async () => {
     const idx = await loadSnapshotIndex(true);
@@ -279,20 +342,20 @@ export function AppShell() {
     if (drawerSymbol && avail.has(drawerSymbol)) {
       promises.push(loadSingleStock(drawerSymbol, true));
     }
-    if (discovery || activeView === "discovery") {
+    if (discovery || activeDestination !== "watchlist") {
       promises.push(loadDiscovery(true));
     }
     await Promise.all(promises);
-    pushToast("Reloaded latest published snapshot.");
+    pushSnackbar("Reloaded latest published snapshot.");
   }, [
     loadSnapshotIndex,
     selectedSymbol,
     drawerSymbol,
     discovery,
-    activeView,
+    activeDestination,
     loadSingleStock,
     loadDiscovery,
-    pushToast,
+    pushSnackbar,
   ]);
 
   // Mark a stock's latest quarter seen explicitly when clicked by user
@@ -336,8 +399,8 @@ export function AppShell() {
       }
       return next;
     });
-    pushToast(`Marked all ${latestQuarter} moves as seen.`);
-  }, [items, stocks, latestQuarter, pushToast]);
+    pushSnackbar(`Marked all ${latestQuarter} moves as seen.`);
+  }, [items, stocks, latestQuarter, pushSnackbar]);
 
   const watchedSymbols = useMemo(
     () => new Set(items.map((i) => i.symbol)),
@@ -371,7 +434,7 @@ export function AppShell() {
     (rawInput: string) => {
       const parsed = parseTickerInput(rawInput);
       if (parsed.length === 0) {
-        pushToast(
+        pushSnackbar(
           "Enter one or more valid ticker symbols (e.g. V, MA, BRK.B).",
           "error"
         );
@@ -381,9 +444,10 @@ export function AppShell() {
       const newTickers = parsed.filter((s) => !existing.has(s));
 
       if (newTickers.length === 0) {
+        setActiveDestination("watchlist");
         setSelectedSymbol(parsed[0]);
         setMobileDetailOpen(true);
-        pushToast(`${parsed[0]} is already on your watchlist.`);
+        pushSnackbar(`${parsed[0]} is already on your watchlist.`);
         return;
       }
 
@@ -395,6 +459,7 @@ export function AppShell() {
         addedAt: now,
       }));
       setItems((prev) => [...added, ...prev]);
+      setActiveDestination("watchlist");
       setSelectedSymbol(newTickers[0]);
       setMobileDetailOpen(true);
 
@@ -403,18 +468,18 @@ export function AppShell() {
         if (!fullLoaded.has(newTickers[0])) {
           loadSingleStock(newTickers[0], false);
         }
-        pushToast(
+        pushSnackbar(
           newTickers.length === 1
             ? `Added ${newTickers[0]} to your watchlist.`
             : `Added ${newTickers.length} tickers to your watchlist.`
         );
       } else {
-        pushToast(
-          `Added ${newTickers.join(", ")} — click Refresh to sync new tickers from Dataroma.`
+        pushSnackbar(
+          `Added ${newTickers.join(", ")} — tap Sync to fetch new tickers from Dataroma.`
         );
       }
     },
-    [items, availableSymbols, fullLoaded, loadSingleStock, pushToast]
+    [items, availableSymbols, fullLoaded, loadSingleStock, pushSnackbar]
   );
 
   const handleRemoveSymbol = useCallback(
@@ -427,9 +492,9 @@ export function AppShell() {
         }
         return next;
       });
-      pushToast(`Removed ${symbol} from watchlist.`);
+      pushSnackbar(`Removed ${symbol} from watchlist.`);
     },
-    [selectedSymbol, pushToast]
+    [selectedSymbol, pushSnackbar]
   );
 
   const handleToggleWatchlist = useCallback(
@@ -446,10 +511,17 @@ export function AppShell() {
         if (availableSymbols.has(sym) && !fullLoaded.has(sym)) {
           loadSingleStock(sym, false);
         }
-        pushToast(`Added ${sym} to your watchlist.`);
+        pushSnackbar(`Added ${sym} to your watchlist.`);
       }
     },
-    [watchedSymbols, handleRemoveSymbol, availableSymbols, fullLoaded, loadSingleStock, pushToast]
+    [
+      watchedSymbols,
+      handleRemoveSymbol,
+      availableSymbols,
+      fullLoaded,
+      loadSingleStock,
+      pushSnackbar,
+    ]
   );
 
   const handleUpdateTags = useCallback((symbol: string, tags: string[]) => {
@@ -470,8 +542,8 @@ export function AppShell() {
       exportWatchlistJSON(items),
       "application/json"
     );
-    pushToast("Exported watchlist as JSON.");
-  }, [items, pushToast]);
+    pushSnackbar("Exported watchlist as JSON.");
+  }, [items, pushSnackbar]);
 
   const handleExportCSV = useCallback(() => {
     downloadTextFile(
@@ -479,8 +551,8 @@ export function AppShell() {
       exportWatchlistCSV(items),
       "text/csv"
     );
-    pushToast("Exported watchlist as CSV.");
-  }, [items, pushToast]);
+    pushSnackbar("Exported watchlist as CSV.");
+  }, [items, pushSnackbar]);
 
   const handleImportFile = useCallback(
     async (file: File) => {
@@ -488,7 +560,7 @@ export function AppShell() {
         const text = await file.text();
         const imported = importWatchlistText(text, file.name);
         if (imported.length === 0) {
-          pushToast("No valid ticker symbols found in that file.", "error");
+          pushSnackbar("No valid ticker symbols found in that file.", "error");
           return;
         }
         const existingMap = new Map(items.map((i) => [i.symbol, i]));
@@ -511,43 +583,55 @@ export function AppShell() {
         if (!selectedSymbol && merged.length > 0) {
           setSelectedSymbol(merged[0].symbol);
         }
-        pushToast(
+        pushSnackbar(
           `Imported ${imported.length} ticker${imported.length > 1 ? "s" : ""} (${addedCount} new).`
         );
       } catch {
-        pushToast(
+        pushSnackbar(
           "Could not parse that file. Please upload a valid JSON or CSV.",
           "error"
         );
       }
     },
-    [items, selectedSymbol, pushToast]
+    [items, selectedSymbol, pushSnackbar]
   );
 
   const handleResetStarter = useCallback(() => {
     const starter = createStarterWatchlist();
     setItems(starter);
     setSelectedSymbol(starter[0].symbol);
-    pushToast("Restored starter watchlist.");
-  }, [pushToast]);
+    pushSnackbar("Restored starter watchlist.");
+  }, [pushSnackbar]);
 
   const handleClearAll = useCallback(() => {
     setItems([]);
     setSelectedSymbol(null);
     setMobileDetailOpen(false);
-    pushToast("Cleared all tickers from watchlist.");
-  }, [pushToast]);
+    pushSnackbar("Cleared all tickers from watchlist.");
+  }, [pushSnackbar]);
 
   const handleInspectSymbol = useCallback(
     (symbol: string) => {
       const sym = symbol.toUpperCase();
       setDrawerSymbol(sym);
-      if (availableSymbols.has(sym) && !fullLoaded.has(sym) && !loadingSymbols.has(sym)) {
+      if (
+        availableSymbols.has(sym) &&
+        !fullLoaded.has(sym) &&
+        !loadingSymbols.has(sym)
+      ) {
         loadSingleStock(sym, false);
       }
     },
     [availableSymbols, fullLoaded, loadingSymbols, loadSingleStock]
   );
+
+  const handleSelectDestination = useCallback((dest: NavDestination) => {
+    setActiveDestination(dest);
+    setDrawerSymbol(null);
+    if (dest === "watchlist") {
+      setMobileDetailOpen(false);
+    }
+  }, []);
 
   const selectedItem = items.find((i) => i.symbol === selectedSymbol);
   const drawerItem = drawerSymbol
@@ -569,166 +653,217 @@ export function AppShell() {
     return list;
   }, [missingSymbols, drawerSymbol, drawerIsMissing]);
 
+  const showMobileFab =
+    activeDestination === "watchlist" &&
+    !mobileDetailOpen &&
+    !drawerSymbol &&
+    !refreshModalOpen &&
+    !addTickerModalOpen;
+
   return (
-    <div className="flex min-h-screen flex-col bg-paper text-ink">
-      <HeaderBar
-        activeView={activeView}
-        onChangeView={(v) => {
-          setActiveView(v);
-          if (v === "watchlist") setDrawerSymbol(null);
-        }}
-        latestQuarter={latestQuarter}
-        superinvestorCount={superinvestorCount}
-        watchlistCount={items.length}
+    <>
+      <div className="flex min-h-screen bg-md-surface text-md-on-surface">
+        {/* Left Navigation Rail (Tablet & Desktop >= 600px) */}
+        <NavigationRail
+          activeDestination={activeDestination}
+          onSelectDestination={handleSelectDestination}
+          unseenCount={unseenCount}
+          onOpenAddTicker={() => setAddTickerModalOpen(true)}
+        />
+
+      {/* Right Column: Sticky Top App Bar + Main Adaptive Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <HeaderBar
+          activeDestination={activeDestination}
+          mobileDetailSymbol={mobileDetailOpen ? selectedSymbol : null}
+          onBackMobile={() => setMobileDetailOpen(false)}
+          onGoHome={() => handleSelectDestination("watchlist")}
+          latestQuarter={latestQuarter}
+          superinvestorCount={superinvestorCount}
+          filterNoise={prefs.filterNoise}
+          onToggleFilterNoise={() =>
+            setPrefs((p) => ({ ...p, filterNoise: !p.filterNoise }))
+          }
+          resolvedTheme={resolvedTheme}
+          onToggleTheme={handleToggleTheme}
+          isRefreshing={isReloading}
+          onRefresh={() => setRefreshModalOpen(true)}
+          scrolled={scrolled}
+        />
+
+        {/* Primary Workspace */}
+        {activeDestination === "watchlist" ? (
+          <main
+            className={`mx-auto grid w-full max-w-[1200px] flex-1 grid-cols-1 gap-4 px-4 pt-2 m3md:px-6 m3md:pb-6 m3lg:h-[calc(100vh-4rem)] m3lg:grid-cols-[360px_minmax(0,1fr)] m3lg:overflow-hidden m3lg:py-4 ${
+              showMobileFab ? "md-mobile-pad-fab" : "md-mobile-pad-nav"
+            }`}
+          >
+            {/* Left Master Pane (Watchlist List) */}
+            <div
+              className={`min-w-0 m3lg:block m3lg:h-full m3lg:overflow-hidden ${
+                mobileDetailOpen ? "hidden" : "block"
+              }`}
+            >
+              <WatchlistSidebar
+                items={items}
+                stocks={stocks}
+                loadingSymbols={loadingSymbols}
+                missingSymbols={missingSymbols}
+                selectedSymbol={selectedSymbol}
+                latestQuarter={latestQuarter}
+                seenQuarters={seenQuarters}
+                filterNoise={prefs.filterNoise}
+                sortBy={prefs.sortBy}
+                onSelect={handleSelectSymbol}
+                onOpenAddModal={() => setAddTickerModalOpen(true)}
+                onRemove={handleRemoveSymbol}
+                onMarkAllSeen={handleMarkAllSeen}
+                onResetStarter={handleResetStarter}
+              />
+            </div>
+
+            {/* Right Detail Pane */}
+            <div
+              className={`min-w-0 m3lg:block m3lg:h-full m3lg:overflow-y-auto m3lg:rounded-md-lg m3lg:bg-md-surface-container-low ${
+                mobileDetailOpen ? "block" : "hidden"
+              }`}
+            >
+              {selectedSymbol ? (
+                <StockDetailPanel
+                  symbol={selectedSymbol}
+                  stock={
+                    fullLoaded.has(selectedSymbol)
+                      ? stocks[selectedSymbol]
+                      : undefined
+                  }
+                  isLoading={
+                    !selectedIsMissing &&
+                    (!indexLoaded ||
+                      loadingSymbols.has(selectedSymbol) ||
+                      (availableSymbols.has(selectedSymbol) &&
+                        !fullLoaded.has(selectedSymbol)))
+                  }
+                  isRefreshing={isReloading}
+                  snapshotMissing={selectedIsMissing}
+                  error={symbolErrors[selectedSymbol]}
+                  watchlistItem={selectedItem}
+                  superinvestorCount={superinvestorCount}
+                  filterNoise={prefs.filterNoise}
+                  onToggleFilterNoise={() =>
+                    setPrefs((p) => ({ ...p, filterNoise: !p.filterNoise }))
+                  }
+                  onRefreshStock={() => setRefreshModalOpen(true)}
+                  onOpenRefresh={() => setRefreshModalOpen(true)}
+                  onToggleWatchlist={handleToggleWatchlist}
+                  onUpdateTags={handleUpdateTags}
+                  onUpdateNotes={handleUpdateNotes}
+                  onBackMobile={() => setMobileDetailOpen(false)}
+                />
+              ) : (
+                <div className="flex h-full min-h-[420px] flex-col items-center justify-center px-6 py-16 text-center">
+                  <div className="mb-4 flex h-[72px] w-[72px] items-center justify-center rounded-md-full bg-md-secondary-container text-md-on-secondary-container">
+                    <M3Icon name="monitoring" size={48} />
+                  </div>
+                  <h1 className="md-title-medium text-md-on-surface">
+                    Track superinvestor conviction
+                  </h1>
+                  <p className="md-body-medium mt-2 max-w-md text-md-on-surface-variant">
+                    Add tickers to your watchlist, or explore market-wide top
+                    moves, high-conviction big bets, and corporate insider
+                    purchases.
+                  </p>
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setAddTickerModalOpen(true)}
+                      className="md-btn md-btn-filled md-btn-with-icon md-state-layer"
+                    >
+                      <M3Icon name="add" size={18} />
+                      <span>Add Tickers</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDestination("moves")}
+                      className="md-btn md-btn-tonal md-btn-with-icon md-state-layer"
+                    >
+                      <M3Icon name="explore" size={18} />
+                      <span>Explore Top Moves</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+        ) : (
+          <main className="md-mobile-pad-nav mx-auto w-full max-w-[1200px] flex-1 px-4 pt-2 m3md:px-6 m3md:pb-8 m3md:pt-4">
+            <DiscoveryView
+              activeTab={activeDestination as DiscoveryTab}
+              onChangeTab={(tab) => setActiveDestination(tab)}
+              data={discovery}
+              isLoading={discoveryLoading}
+              error={discoveryError}
+              watchedSymbols={watchedSymbols}
+              onToggleWatchlist={handleToggleWatchlist}
+              onInspectSymbol={handleInspectSymbol}
+              onRetry={() => loadDiscovery(true)}
+            />
+          </main>
+        )}
+      </div>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar + FAB (< 600px) */}
+      <BottomNavigationBar
+        activeDestination={activeDestination}
+        onSelectDestination={handleSelectDestination}
         unseenCount={unseenCount}
-        filterNoise={prefs.filterNoise}
-        onToggleFilterNoise={() =>
-          setPrefs((p) => ({ ...p, filterNoise: !p.filterNoise }))
-        }
-        theme={prefs.theme}
-        onToggleTheme={() =>
-          setPrefs((p) => ({
-            ...p,
-            theme: p.theme === "light" ? "dark" : "light",
-          }))
-        }
-        isRefreshing={isReloading}
-        onRefresh={() => setRefreshModalOpen(true)}
+        onOpenAddTicker={() => setAddTickerModalOpen(true)}
+        showMobileFab={showMobileFab}
       />
 
-      {/* Primary Workspace */}
-      {activeView === "watchlist" ? (
-        <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 lg:h-[calc(100vh-3.5rem)] lg:grid-cols-[316px_minmax(0,1fr)]">
-          {/* Left Master Pane */}
-          <div
-            className={`lg:block lg:h-full lg:overflow-hidden ${
-              mobileDetailOpen ? "hidden" : "block"
-            }`}
-          >
-            <WatchlistSidebar
-              items={items}
-              stocks={stocks}
-              loadingSymbols={loadingSymbols}
-              missingSymbols={missingSymbols}
-              selectedSymbol={selectedSymbol}
-              latestQuarter={latestQuarter}
-              seenQuarters={seenQuarters}
-              filterNoise={prefs.filterNoise}
-              sortBy={prefs.sortBy}
-              onChangeSort={(sortBy: SortOption) =>
-                setPrefs((p) => ({ ...p, sortBy }))
-              }
-              onSelect={handleSelectSymbol}
-              onAddTickers={handleAddTickers}
-              onRemove={handleRemoveSymbol}
-              onMarkAllSeen={handleMarkAllSeen}
-              onExportJSON={handleExportJSON}
-              onExportCSV={handleExportCSV}
-              onImportFile={handleImportFile}
-              onResetStarter={handleResetStarter}
-              onClearAll={handleClearAll}
-            />
-          </div>
-
-          {/* Right Detail Pane */}
-          <div
-            className={`lg:block lg:h-full lg:overflow-y-auto ${
-              mobileDetailOpen ? "block" : "hidden"
-            }`}
-          >
-            {selectedSymbol ? (
-              <StockDetailPanel
-                symbol={selectedSymbol}
-                stock={fullLoaded.has(selectedSymbol) ? stocks[selectedSymbol] : undefined}
-                isLoading={
-                  !selectedIsMissing &&
-                  (!indexLoaded ||
-                    loadingSymbols.has(selectedSymbol) ||
-                    (availableSymbols.has(selectedSymbol) &&
-                      !fullLoaded.has(selectedSymbol)))
-                }
-                isRefreshing={isReloading}
-                snapshotMissing={selectedIsMissing}
-                error={symbolErrors[selectedSymbol]}
-                watchlistItem={selectedItem}
-                superinvestorCount={superinvestorCount}
-                filterNoise={prefs.filterNoise}
-                onToggleFilterNoise={() =>
-                  setPrefs((p) => ({ ...p, filterNoise: !p.filterNoise }))
-                }
-                onRefreshStock={() => setRefreshModalOpen(true)}
-                onOpenRefresh={() => setRefreshModalOpen(true)}
-                onToggleWatchlist={handleToggleWatchlist}
-                onUpdateTags={handleUpdateTags}
-                onUpdateNotes={handleUpdateNotes}
-                onBackMobile={() => setMobileDetailOpen(false)}
-              />
-            ) : (
-              <div className="flex h-full min-h-[420px] flex-col items-center justify-center px-6 py-16 text-center">
-                <h1 className="font-serif text-2xl font-semibold text-ink">
-                  Track superinvestor conviction
-                </h1>
-                <p className="mt-2 max-w-md text-sm text-muted">
-                  Add tickers to your watchlist on the left, or switch to
-                  Discovery to explore the latest market-wide buys, sells, big
-                  bets, and insider purchases.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveView("discovery")}
-                  className="mt-5 rounded-md bg-ink px-4 py-2 text-xs font-medium text-paper hover:opacity-90"
-                >
-                  Open Discovery
-                </button>
-              </div>
-            )}
-          </div>
-        </main>
-      ) : (
-        <main className="flex-1">
-          <DiscoveryView
-            data={discovery}
-            isLoading={discoveryLoading}
-            error={discoveryError}
-            watchedSymbols={watchedSymbols}
-            onToggleWatchlist={handleToggleWatchlist}
-            onInspectSymbol={handleInspectSymbol}
-            onRetry={() => loadDiscovery(true)}
-          />
-        </main>
-      )}
-
-      {/* Discovery Stock Inspection Slide-Over Drawer */}
+      {/* Discovery Stock Inspection Overlay: Modal Bottom Sheet on mobile, Side Sheet on >= 600px */}
       {drawerSymbol && (
         <div
-          className="fixed inset-0 z-50 flex justify-end"
+          className="fixed inset-0 z-50 flex items-end justify-end m3md:items-stretch"
           role="dialog"
           aria-modal="true"
           aria-label={`Details for ${drawerSymbol}`}
         >
           <div
-            className="absolute inset-0 bg-ink/40 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-md-scrim"
             onClick={() => setDrawerSymbol(null)}
           />
-          <div className="relative z-10 flex h-full w-full max-w-4xl flex-col border-l border-hairline bg-paper shadow-2xl">
-            <div className="flex h-12 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4">
-              <span className="font-mono text-xs font-semibold text-muted">
-                Stock Inspection · {drawerSymbol}
-              </span>
+          <div className="animate-sheet-up relative z-10 flex h-[92dvh] w-full flex-col rounded-t-md-xl bg-md-surface-container-low shadow-md-3 m3md:h-full m3md:max-w-3xl m3md:rounded-l-md-lg m3md:rounded-tr-none">
+            {/* Mobile Drag Handle */}
+            <div className="flex justify-center pt-3 m3md:hidden">
+              <span className="h-1 w-8 rounded-md-full bg-md-on-surface-variant opacity-40" />
+            </div>
+
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-md-outline-variant px-4 m3md:px-6">
+              <div className="flex items-center gap-2">
+                <M3Icon name="analytics" size={20} className="text-md-primary" />
+                <span className="md-title-medium text-md-on-surface">
+                  Stock Inspection ·{" "}
+                  <span className="font-mono">{drawerSymbol}</span>
+                </span>
+              </div>
               <button
                 id="close-drawer-btn"
                 type="button"
-                aria-label="Close inspection drawer"
+                aria-label="Close inspection sheet"
                 onClick={() => setDrawerSymbol(null)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-hairline text-muted hover:text-ink"
+                className="md-icon-btn -mr-2"
               >
-                <X className="h-4 w-4" />
+                <M3Icon name="close" size={24} />
               </button>
             </div>
+
             <div className="flex-1 overflow-y-auto">
               <StockDetailPanel
                 symbol={drawerSymbol}
-                stock={fullLoaded.has(drawerSymbol) ? stocks[drawerSymbol] : undefined}
+                stock={
+                  fullLoaded.has(drawerSymbol) ? stocks[drawerSymbol] : undefined
+                }
                 isLoading={
                   !drawerIsMissing &&
                   (!indexLoaded ||
@@ -757,7 +892,16 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Manual Refresh Modal */}
+      {/* Add Ticker Modal Bottom Sheet / Dialog */}
+      <AddTickerModal
+        open={addTickerModalOpen}
+        onClose={() => setAddTickerModalOpen(false)}
+        onAddTickers={handleAddTickers}
+        availableSymbols={availableSymbols}
+        watchedSymbols={watchedSymbols}
+      />
+
+      {/* Manual Refresh Modal Bottom Sheet / Dialog */}
       <RefreshModal
         open={refreshModalOpen}
         onClose={() => setRefreshModalOpen(false)}
@@ -767,29 +911,43 @@ export function AppShell() {
         missingTickers={missingListForModal}
         isReloading={isReloading}
         onReloadSnapshot={handleReloadAllSnapshots}
-        onNotify={pushToast}
+        onNotify={pushSnackbar}
       />
 
-      {/* Toasts */}
-      {toasts.length > 0 && (
+      {/* M3 Snackbars */}
+      {snackbars.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2"
+          className="md-snackbar-container fixed left-4 right-4 z-[60] flex flex-col gap-2 m3md:left-24 m3md:right-auto m3md:w-auto m3md:min-w-[320px] m3md:max-w-md"
         >
-          {toasts.map((t) => (
+          {snackbars.map((s) => (
             <div
-              key={t.id}
-              className={`rounded-md border px-3.5 py-2 text-xs font-medium shadow-lg ${
-                t.tone === "error"
-                  ? "border-[color:var(--color-bear-border)] bg-bear-bg text-bear"
-                  : "border-hairline bg-ink text-paper"
+              key={s.id}
+              role="status"
+              className={`flex min-h-[48px] items-center justify-between gap-3 rounded-md-xs px-4 py-3 shadow-md-3 ${
+                s.tone === "error"
+                  ? "bg-md-error-container text-md-on-error-container"
+                  : "bg-md-inverse-surface text-md-inverse-on-surface"
               }`}
             >
-              {t.message}
+              <span className="md-body-medium">{s.message}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSnackbars((prev) => prev.filter((item) => item.id !== s.id))
+                }
+                className={`md-label-large shrink-0 px-2 py-1 ${
+                  s.tone === "error"
+                    ? "text-md-on-error-container"
+                    : "text-md-inverse-primary"
+                }`}
+              >
+                Dismiss
+              </button>
             </div>
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }

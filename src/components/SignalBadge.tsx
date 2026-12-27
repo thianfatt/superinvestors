@@ -1,6 +1,7 @@
 "use client";
 
 import type { ActivityActionType, SignalLevel } from "@/lib/types";
+import { M3Icon } from "./M3Icon";
 
 interface SignalBadgeProps {
   level: SignalLevel;
@@ -8,31 +9,47 @@ interface SignalBadgeProps {
   compact?: boolean;
 }
 
-const SIGNAL_STYLES: Record<SignalLevel, string> = {
-  strong_buy:
-    "bg-bull-bg text-bull border-[color:var(--color-bull-border)]",
-  bullish:
-    "bg-bull-bg text-bull border-[color:var(--color-bull-border)]",
-  mixed:
-    "bg-mixed-bg text-mixed border-[color:var(--color-mixed-border)]",
-  bearish:
-    "bg-bear-bg text-bear border-[color:var(--color-bear-border)]",
-  strong_sell:
-    "bg-bear-bg text-bear border-[color:var(--color-bear-border)]",
-  quiet:
-    "bg-subtle text-muted border-hairline",
-  untracked:
-    "bg-subtle text-faint border-hairline",
+const SIGNAL_STYLES: Record<SignalLevel, { cls: string; icon: string }> = {
+  strong_buy: {
+    cls: "bg-md-tertiary text-md-on-tertiary",
+    icon: "trending_up",
+  },
+  bullish: {
+    cls: "bg-md-tertiary-container text-md-on-tertiary-container",
+    icon: "north_east",
+  },
+  mixed: {
+    cls: "bg-md-secondary-container text-md-on-secondary-container",
+    icon: "swap_vert",
+  },
+  bearish: {
+    cls: "bg-md-error-container text-md-on-error-container",
+    icon: "south_east",
+  },
+  strong_sell: {
+    cls: "bg-md-error text-md-on-error",
+    icon: "trending_down",
+  },
+  quiet: {
+    cls: "bg-md-surface-container-highest text-md-on-surface-variant",
+    icon: "remove",
+  },
+  untracked: {
+    cls: "bg-md-surface-container-high text-md-on-surface-variant border border-md-outline-variant",
+    icon: "help",
+  },
 };
 
 export function SignalBadge({ level, label, compact = false }: SignalBadgeProps) {
+  const cfg = SIGNAL_STYLES[level];
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap rounded border font-medium tracking-tight ${
-        compact ? "px-1.5 py-0.5 text-[11px] leading-none" : "px-2 py-0.5 text-xs"
-      } ${SIGNAL_STYLES[level]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md-sm ${
+        compact ? "md-label-small px-2 py-0.5" : "md-label-medium px-2.5 py-1"
+      } ${cfg.cls}`}
     >
-      {label}
+      {!compact && <M3Icon name={cfg.icon} size={16} />}
+      <span>{label}</span>
     </span>
   );
 }
@@ -45,18 +62,18 @@ interface ActionBadgeProps {
 export function ActionBadge({ actionType, text }: ActionBadgeProps) {
   const cls =
     actionType === "buy"
-      ? "bg-bull text-white border-transparent"
+      ? "bg-md-tertiary text-md-on-tertiary"
       : actionType === "add"
-      ? "bg-bull-bg text-bull border-[color:var(--color-bull-border)]"
+      ? "bg-md-tertiary-container text-md-on-tertiary-container"
       : actionType === "sell"
-      ? "bg-bear text-white border-transparent"
+      ? "bg-md-error text-md-on-error"
       : actionType === "reduce"
-      ? "bg-bear-bg text-bear border-[color:var(--color-bear-border)]"
-      : "bg-subtle text-muted border-hairline";
+      ? "bg-md-error-container text-md-on-error-container"
+      : "bg-md-surface-container-highest text-md-on-surface-variant";
 
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${cls}`}
+      className={`md-label-small inline-flex items-center whitespace-nowrap rounded-md-sm px-2 py-0.5 font-mono tabular-nums ${cls}`}
     >
       {text}
     </span>
@@ -72,17 +89,17 @@ export function MiniFlowBar({ buys, sells }: MiniFlowBarProps) {
   const total = buys + sells;
   if (total === 0) {
     return (
-      <div className="h-1 w-full overflow-hidden rounded-full bg-hairline" />
+      <div className="h-1.5 w-full overflow-hidden rounded-md-full bg-md-surface-container-highest" />
     );
   }
   const buyPct = (buys / total) * 100;
   return (
     <div
-      className="flex h-1 w-full overflow-hidden rounded-full bg-bear/75"
+      className="flex h-1.5 w-full overflow-hidden rounded-md-full bg-md-error"
       aria-label={`${buys} buys vs ${sells} sells`}
     >
       <div
-        className="h-full bg-bull transition-all duration-300"
+        className="h-full bg-md-tertiary transition-all duration-300"
         style={{ width: `${buyPct}%` }}
       />
     </div>

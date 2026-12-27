@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/roboto": "^6.0.1",
     "cheerio": "^1.0.0",
     "lucide-react": "^0.475.0",
     "next": "^15.1.7",
