@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  --bg-paper-rgb: 250 249 246;
+  --bg-surface-rgb: 255 255 255;
+  --bg-subtle-rgb: 243 241 236;
+  --border-hairline-rgb: 228 224 216;
+  --text-ink-rgb: 18 20 23;
+  --text-muted-rgb: 90 97 109;
+  --text-faint-rgb: 132 139 150;
+
+  --color-bull-rgb: 4 120 87;
+  --color-bull-soft-rgb: 16 185 129;
+  --color-bull-bg: #ecfdf5;
+  --color-bull-border: #a7f3d0;
+
+  --color-bear-rgb: 190 18 60;
+  --color-bear-soft-rgb: 225 29 72;
+  --color-bear-bg: #fff1f2;
+  --color-bear-border: #fecdd3;
+
+  --color-mixed-rgb: 180 83 9;
+  --color-mixed-bg: #fffbeb;
+  --color-mixed-border: #fde68a;
+
+  --bg-paper: rgb(var(--bg-paper-rgb));
+  --bg-surface: rgb(var(--bg-surface-rgb));
+  --bg-subtle: rgb(var(--bg-subtle-rgb));
+  --border-hairline: rgb(var(--border-hairline-rgb));
+  --text-ink: rgb(var(--text-ink-rgb));
+  --text-muted: rgb(var(--text-muted-rgb));
+  --text-faint: rgb(var(--text-faint-rgb));
+  --color-bull: rgb(var(--color-bull-rgb));
+  --color-bear: rgb(var(--color-bear-rgb));
+  --color-mixed: rgb(var(--color-mixed-rgb));
+}
+
+.dark {
+  --bg-paper-rgb: 13 16 20;
+  --bg-surface-rgb: 20 25 31;
+  --bg-subtle-rgb: 27 33 41;
+  --border-hairline-rgb: 38 46 56;
+  --text-ink-rgb: 241 243 245;
+  --text-muted-rgb: 152 164 179;
+  --text-faint-rgb: 103 114 130;
+
+  --color-bull-rgb: 52 211 153;
+  --color-bull-soft-rgb: 16 185 129;
+  --color-bull-bg: rgba(16, 185, 129, 0.14);
+  --color-bull-border: rgba(52, 211, 153, 0.3);
+
+  --color-bear-rgb: 251 113 133;
+  --color-bear-soft-rgb: 244 63 94;
+  --color-bear-bg: rgba(244, 63, 94, 0.14);
+  --color-bear-border: rgba(251, 113, 133, 0.3);
+
+  --color-mixed-rgb: 251 191 36;
+  --color-mixed-bg: rgba(251, 191, 36, 0.14);
+  --color-mixed-border: rgba(251, 191, 36, 0.3);
+}
+
+html,
+body {
+  background-color: var(--bg-paper);
+  color: var(--text-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle refined scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-hairline) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-hairline);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-faint);
+}
+
+@keyframes panelFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-in {
+  animation: panelFadeIn 180ms ease-out;
+}

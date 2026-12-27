@@ -1,0 +1,78 @@
+name: Sync Dataroma & Deploy Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Optional new tickers to add and sync (comma-separated, e.g. COST, V, MA)"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-deploy"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Fetch latest Dataroma data (manual sync)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXTRA_TICKERS: ${{ inputs.tickers }}
+        run: npm run sync
+
+      - name: Commit updated snapshot to main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tickers.json public/data/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): sync Dataroma snapshot [skip ci]"
+            git push
+          fi
+
+      - name: Setup GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build static site
+        env:
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          NEXT_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+        run: npm run build
+
+      - name: Add .nojekyll for Next.js static assets
+        run: touch out/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./out
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

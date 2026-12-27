@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+.next/
+out/
+.cache/
+.env*
+*.tsbuildinfo
+next-env.d.ts
+bun.lock
+
+# Home workspace environment files (not part of app)
+/.android/
+/.bash_logout
+/.bashrc
+/.config/
+/.gemini/
+/.gitconfig
+/.gradle/
+/.local/
+/.npm/
+/.profile
